@@ -23,7 +23,10 @@ class ReleaseMetadataTests(unittest.TestCase):
     def test_setuptools_license_metadata_uses_current_spdx_form(self):
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
 
-        self.assertIn('license = "MIT"', pyproject)
+        self.assertIn('license = "LicenseRef-MITNC-1.0"', pyproject)
+        self.assertIn('license-files = ["LICENSE"]', pyproject)
+        license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+        self.assertIn("SPDX-License-Identifier: LicenseRef-MITNC-1.0", license_text)
         self.assertNotIn('license = {file = "LICENSE"}', pyproject)
         self.assertNotIn("License :: OSI Approved :: MIT License", pyproject)
         self.assertRegex(pyproject, r'setuptools>=([7-9][7-9]|[1-9]\d{2,})')

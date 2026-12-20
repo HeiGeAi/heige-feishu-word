@@ -161,4 +161,4 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 
 ## 许可证
 
-[MIT License](LICENSE)
+本项目的原创部分采用 [MIT + NO CLAUDE (MITNC-1.0)](LICENSE)。该许可不向 Anthropic 及第 2 条列明的其他主体授权。此前按 MIT 发布的版本仍适用 MIT，第三方内容保留原许可。
