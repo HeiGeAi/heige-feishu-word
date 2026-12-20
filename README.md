@@ -50,7 +50,7 @@
 * [可编辑流程画板 SVG](examples/standard-sample/compiled/boards/delivery-workflow.svg)
 * [产物与 SHA-256 清单](examples/standard-sample/compiled/manifest.json)
 
-这个案例展示的是当前开源版本已经能够稳定生成的本地产物，不把尚未开源的飞书发布与 PDF 导出链路包装成现有能力。
+这个案例展示的是当前公开版本已经能够稳定生成的本地产物，不把尚未开源的飞书发布与 PDF 导出链路包装成现有能力。
 
 ## 快速开始
 
