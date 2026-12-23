@@ -8,7 +8,7 @@ import shutil
 import tempfile
 from xml.etree import ElementTree
 from pathlib import Path
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict, Iterable
 
 from .model import BodyValidationError, validate_body
 from .svg_renderer import render_workflow_svg, validate_svg
@@ -47,6 +47,66 @@ def _workflow_sections(body: Dict[str, Any]) -> Iterable[Dict[str, Any]]:
     )
 
 
+def _manifest(root: Path, body: Dict[str, Any]) -> Dict[str, Any]:
+    """Derive paths from the validated body, never from a user-supplied manifest."""
+    boards = [section["id"] for section in _workflow_sections(body)]
+    artifacts = [
+        _artifact_record(root, root / "source.body.json", "source_body"),
+        _artifact_record(root, root / "document.xml", "feishu_xml"),
+    ]
+    artifacts.extend(
+        _artifact_record(root, root / "boards" / f"{board}.svg", "whiteboard_svg")
+        for board in boards
+    )
+    return {
+        "schema_version": body["schema_version"],
+        "title": body["meta"]["title"],
+        "theme": body.get("theme", "default"),
+        "section_ids": [section["id"] for section in body["sections"]],
+        "board_ids": boards,
+        "asset_count": len(body.get("assets", [])),
+        "artifacts": artifacts,
+    }
+
+
+def _require_owned_output(root: Path) -> None:
+    """Only replace an empty directory or an intact, self-contained bundle."""
+    error = "output is not an intact compiler bundle; choose a new or empty directory"
+    if root.is_symlink() or not root.is_dir():
+        raise BodyValidationError(f"output path exists and is not a directory: {root}")
+    entries = {p.name for p in root.iterdir()}
+    if not entries:
+        return
+    required = {"manifest.json", "source.body.json", "document.xml"}
+    if entries not in (required, required | {"boards"}):
+        raise BodyValidationError(error)
+    for name in required:
+        path = root / name
+        if path.is_symlink() or not path.is_file():
+            raise BodyValidationError(error)
+    try:
+        source = json.loads((root / "source.body.json").read_text(encoding="utf-8"))
+        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+        validate_body(source)
+    except (ValueError, RecursionError) as exc:
+        raise BodyValidationError(error) from exc
+    expected = {section["id"] + ".svg" for section in _workflow_sections(source)}
+    if bool(expected) != ("boards" in entries):
+        raise BodyValidationError(error)
+    if expected:
+        boards = root / "boards"
+        if boards.is_symlink() or not boards.is_dir():
+            raise BodyValidationError(error)
+        for board in boards.iterdir():
+            if board.name not in expected or board.is_symlink() or not board.is_file():
+                raise BodyValidationError(error)
+            expected.remove(board.name)
+        if expected:
+            raise BodyValidationError(error)
+    if manifest != _manifest(root, source):
+        raise BodyValidationError(error)
+
+
 def compile_body(body: Dict[str, Any], output_dir: Path) -> Dict[str, Any]:
     """Compile a Body into XML, board SVGs, source JSON, and a manifest."""
 
@@ -56,6 +116,10 @@ def compile_body(body: Dict[str, Any], output_dir: Path) -> Dict[str, Any]:
             "the standard-sample compiler does not ingest assets yet; no asset was dropped"
         )
     output_dir = Path(output_dir)
+    target = output_dir.resolve()
+    cwd = Path.cwd().resolve()
+    if target == cwd or target in cwd.parents:
+        raise BodyValidationError("output must not be the working directory or its parent")
     output_dir.parent.mkdir(parents=True, exist_ok=True)
     temporary_dir = Path(
         tempfile.mkdtemp(prefix=f".{output_dir.name}.", dir=str(output_dir.parent))
@@ -75,11 +139,6 @@ def compile_body(body: Dict[str, Any], output_dir: Path) -> Dict[str, Any]:
             raise BodyValidationError(f"invalid document XML: {exc}") from exc
         _write_text(document_path, document_xml)
 
-        artifacts: List[Dict[str, Any]] = [
-            _artifact_record(temporary_dir, source_path, "source_body"),
-            _artifact_record(temporary_dir, document_path, "feishu_xml"),
-        ]
-        board_ids: List[str] = []
         for section in _workflow_sections(body):
             board_id = section["id"]
             board_path = temporary_dir / "boards" / f"{board_id}.svg"
@@ -90,32 +149,14 @@ def compile_body(body: Dict[str, Any], output_dir: Path) -> Dict[str, Any]:
                     f"invalid SVG for {board_id}: {'; '.join(report.errors)}"
                 )
             _write_text(board_path, svg + "\n")
-            artifacts.append(
-                _artifact_record(temporary_dir, board_path, "whiteboard_svg")
-            )
-            board_ids.append(board_id)
 
-        manifest: Dict[str, Any] = {
-            "schema_version": body["schema_version"],
-            "title": body["meta"]["title"],
-            "theme": body.get("theme", "default"),
-            "section_ids": [section["id"] for section in body["sections"]],
-            "board_ids": board_ids,
-            "asset_count": len(body.get("assets", [])),
-            "artifacts": artifacts,
-        }
+        manifest = _manifest(temporary_dir, body)
         manifest_path = temporary_dir / "manifest.json"
         _write_text(
             manifest_path,
             json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         )
 
-        if output_dir.is_symlink() or (
-            output_dir.exists() and not output_dir.is_dir()
-        ):
-            raise BodyValidationError(
-                f"output path exists and is not a directory: {output_dir}"
-            )
         _install_bundle(temporary_dir, output_dir)
         return manifest
     finally:
@@ -131,10 +172,11 @@ def _install_bundle(temporary_dir: Path, output_dir: Path) -> None:
     targeting the same output directory.
     """
 
-    if not output_dir.exists():
+    if not output_dir.is_symlink() and not output_dir.exists():
         temporary_dir.replace(output_dir)
         return
 
+    _require_owned_output(output_dir)
     backup_root = Path(
         tempfile.mkdtemp(prefix=f".{output_dir.name}.backup.", dir=str(output_dir.parent))
     )
@@ -146,6 +188,8 @@ def _install_bundle(temporary_dir: Path, output_dir: Path) -> None:
         preserve_backup = True
         output_dir.replace(backup)
         try:
+            # A concurrent edit during the rename must not be discarded.
+            _require_owned_output(backup)
             temporary_dir.replace(output_dir)
             preserve_backup = False
         except BaseException:

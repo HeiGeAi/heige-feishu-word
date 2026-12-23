@@ -24,16 +24,18 @@ class BundleRegressionTests(unittest.TestCase):
         self.output = self.root / 'bundle'
 
     def previous(self):
-        self.output.mkdir()
-        (self.output / 'previous.txt').write_bytes(b'previous\x00bytes')
+        body = standard_body()
+        body['meta']['title'] = 'previous'
+        compile_body(body, self.output)
+        self.previous_bytes = (self.output / 'document.xml').read_bytes()
 
     def assert_previous(self):
-        self.assertEqual((self.output / 'previous.txt').read_bytes(), b'previous\x00bytes')
+        self.assertEqual((self.output / 'document.xml').read_bytes(), self.previous_bytes)
 
     def test_existing_bundle_is_replaced_and_backup_cleaned(self):
         self.previous()
         compile_body(standard_body(), self.output)
-        self.assertFalse((self.output / 'previous.txt').exists())
+        self.assertNotEqual((self.output / 'document.xml').read_bytes(), self.previous_bytes)
         self.assertTrue((self.output / 'manifest.json').is_file())
         self.assertEqual(list(self.root.iterdir()), [self.output])
 
@@ -58,7 +60,7 @@ class BundleRegressionTests(unittest.TestCase):
                 compile_body(standard_body(), self.output)
         backups = list(self.root.glob('.bundle.backup.*/previous'))
         self.assertEqual(len(backups), 1)
-        self.assertEqual((backups[0] / 'previous.txt').read_bytes(), b'previous\x00bytes')
+        self.assertEqual((backups[0] / 'document.xml').read_bytes(), self.previous_bytes)
 
     def test_install_failure_and_interrupt_restore_previous_bundle(self):
         original = Path.replace
@@ -88,7 +90,7 @@ class BundleRegressionTests(unittest.TestCase):
                 compile_body(standard_body(), self.output)
         backups = list(self.root.glob('.bundle.backup.*/previous'))
         self.assertEqual(len(backups), 1)
-        self.assertEqual((backups[0] / 'previous.txt').read_bytes(), b'previous\x00bytes')
+        self.assertEqual((backups[0] / 'document.xml').read_bytes(), self.previous_bytes)
         self.assertIn(str(backups[0]), str(error.exception))
 
     def test_cleanup_failure_does_not_undo_success(self):

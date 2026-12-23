@@ -75,6 +75,8 @@ heige-feishu-word validate examples/standard-sample/body.json
 heige-feishu-word compile examples/standard-sample/body.json --output build/standard-sample
 ```
 
+请使用专用输出目录。目录可以不存在、为空，或只含上次生成且清单校验通过的完整产物。工作目录及其上级、包含输入文件的目录、符号链接、混有其他文件或手工改动的产物目录都会被拒绝。请将笔记、导出件及源码另存，或改用新的输出目录。
+
 输出目录包含：
 
 ```text

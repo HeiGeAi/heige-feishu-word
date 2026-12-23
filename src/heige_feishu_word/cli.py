@@ -53,6 +53,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             validate_body(body)
             result = {"ok": True, "title": body["meta"]["title"]}
         else:
+            if args.output.resolve() in args.body.resolve().parents:
+                raise BodyValidationError("output must not contain the input file")
             manifest = compile_body(body, args.output)
             result = {
                 "ok": True,
